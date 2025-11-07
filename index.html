@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Team Support Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* --- Konfigurasi Tema Neon & Cyberpunk --- */
+        :root {
+            --dark-bg: #0a0a14;
+            --card-bg: rgba(31, 41, 55, 0.5); /* Glassy dark blue */
+            --neon-primary: #00e0ff; /* Biru Cyan */
+            --neon-secondary: #ff00c8; /* Fuchsia Pink */
+            --text-glow-primary: 0 0 8px var(--neon-primary);
+            --text-glow-secondary: 0 0 8px var(--neon-secondary);
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--dark-bg);
+            color: #ffffff;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            overflow-x: hidden;
+        }
+
+        /* --- Glassmorphism Card Style --- */
+        .info-card {
+            background-color: var(--card-bg);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(0, 224, 255, 0.2);
+            box-shadow: 0 0 20px rgba(0, 224, 255, 0.1);
+        }
+
+        /* --- Neon Input & Focus --- */
+        .neon-input {
+            background-color: rgba(15, 23, 42, 0.7);
+            border: 1px solid rgba(0, 224, 255, 0.3);
+            color: #ffffff;
+            transition: all 0.3s ease;
+        }
+        .neon-input:focus {
+            outline: none;
+            border-color: var(--neon-primary);
+            box-shadow: 0 0 5px var(--neon-primary);
+        }
+
+        /* --- Neon Button Primary (Generator) --- */
+        .neon-btn-primary {
+            background: linear-gradient(90deg, var(--neon-primary), #00aaff);
+            box-shadow: 0 0 10px var(--neon-primary);
+            transition: all 0.3s ease;
+        }
+        .neon-btn-primary:hover {
+            opacity: 0.9;
+            transform: translateY(-2px);
+            box-shadow: 0 0 15px var(--neon-primary);
+        }
+
+        /* --- Neon Button Support --- */
+        .neon-btn-support {
+            background: linear-gradient(135deg, var(--neon-secondary), #ff50a0);
+            box-shadow: 0 0 8px var(--neon-secondary);
+            transition: all 0.3s ease;
+            transform: scale(1);
+        }
+        .neon-btn-support:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px var(--neon-secondary);
+        }
+        
+        /* --- Timer Style --- */
+        #timer {
+            text-shadow: var(--text-glow-secondary);
+            letter-spacing: 2px;
+            font-size: 2.5rem; 
+        }
+
+        /* --- Responsive Styles --- */
+        @media (max-width: 640px) {
+            #timer {
+                font-size: 1.75rem;
+            }
+            .team-container-mobile {
+                grid-template-columns: 1fr;
+            }
+        }
+        
+        /* Custom bar for smooth transition */
+        .progress-bar-fill {
+            transition: width 0.8s ease-in-out;
+        }
+
+    </style>
+</head>
+<body>
+    
+    <!-- Firebase SDK Imports -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, onSnapshot, setDoc, updateDoc, increment, serverTimestamp, getDoc, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // *******************************************************************
+        // PENTING: Jika Anda mendistribusikan file ini (Ex: Vercel, Netlify), 
+        // Anda harus mengisi konfigurasi Firebase Anda sendiri di sini.
+        // Dapatkan dari console project Firebase Anda.
+        // *******************************************************************
+        const VercelFirebaseConfig = {
+            apiKey: "ISI_API_KEY_ANDA_DI_SINI", // <-- Ganti dengan apiKey Anda
+            authDomain: "ISI_AUTH_DOMAIN_ANDA_DI_SINI", // <-- Ganti dengan authDomain Anda
+            projectId: "ISI_PROJECT_ID_ANDA_DI_SINI", // <-- Ganti dengan projectId Anda
+            // Anda bisa mengabaikan sisanya jika tidak menggunakan fitur lain
+        };
+        
+        // Global variables provided by the environment (Used in Canvas/Preview)
+        // Jika variabel Canvas tidak ada (saat di Vercel), gunakan VercelFirebaseConfig
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = (typeof __firebase_config !== 'undefined') 
+            ? JSON.parse(__firebase_config) 
+            : VercelFirebaseConfig;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db;
+        let auth;
+        let userId = 'anon_user'; // Default value before auth completes
+
+        // Set Firebase services to global scope for use in non-module script below
+        window.firebaseModules = {
+            db: null,
+            auth: null,
+            doc, onSnapshot, setDoc, updateDoc, increment, serverTimestamp, getDoc
+        };
+
+        async function initFirebase() {
+            try {
+                // Set log level to debug for development/troubleshooting
+                setLogLevel('Debug');
+                
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                // Sign in using custom token (Canvas) or anonymously (Vercel)
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    // Jika token Canvas tidak tersedia, gunakan Anonymous Sign-in
+                    await signInAnonymously(auth);
+                }
+                
+                userId = auth.currentUser?.uid || crypto.randomUUID();
+                
+                window.firebaseModules.db = db;
+                window.firebaseModules.auth = auth;
+                window.supportApp.handleAuthReady(db, userId);
+
+            } catch (error) {
+                console.error("Firebase/Authentication Error:", error);
+                // Menampilkan pesan error yang lebih jelas jika konfigurasi Vercel kosong
+                if (firebaseConfig.apiKey === "ISI_API_KEY_ANDA_DI_SINI" && initialAuthToken === null) {
+                    window.supportApp.showMessage("ERROR: Konfigurasi Firebase Anda belum diisi di kode! Silakan edit file HTML.", 'red');
+                } else {
+                    window.supportApp.showMessage("ERROR: Gagal terhubung ke database. Cek konfigurasi Firebase Anda.", 'red');
+                }
+            }
+        }
+
+        initFirebase();
+    </script>
+    
+    <div class="main-wrapper max-w-xl w-full">
+
+        <!-- Notifikasi/Pesan Global -->
+        <div id="message-box" class="hidden fixed top-4 left-1/2 transform -translate-x-1/2 p-3 rounded-xl shadow-xl z-50 transition-all duration-300" 
+             style="background-color: var(--neon-primary); color: var(--dark-bg); font-weight: bold;">
+        </div>
+
+        <!-- Bagian Pembuatan Prediksi (Creation Mode) -->
+        <div id="creation-form-section" class="info-card p-6 md:p-8 rounded-3xl animate-in hidden">
+            <h1 class="text-3xl font-extrabold mb-6 text-center" style="text-shadow: var(--text-glow-primary);">
+                <i data-lucide="zap" class="w-7 h-7 inline mr-2 align-top" style="color: var(--neon-primary);"></i> BUAT LINK DUKUNGAN TIM
+            </h1>
+
+            <form id="prediction-form" class="space-y-6">
+
+                <!-- Input Tim 1 & 2 -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Tim 1 -->
+                    <div>
+                        <label for="team1-name" class="block mb-2 text-sm font-medium text-gray-300">Nama Tim 1 (Kiri)</label>
+                        <input type="text" id="team1-name" class="neon-input w-full p-3 rounded-xl" placeholder="Ex: EVOS LEGENDS" required>
+                        <label for="team1-image" class="block mt-3 mb-2 text-sm font-medium text-gray-300">Logo Tim 1 (URL)</label>
+                        <input type="url" id="team1-image" class="neon-input w-full p-3 rounded-xl" placeholder="Ex: https://placehold.co/100x100/00e0ff/000000?text=EVOS">
+                    </div>
+
+                    <!-- Tim 2 -->
+                    <div>
+                        <label for="team2-name" class="block mb-2 text-sm font-medium text-gray-300">Nama Tim 2 (Kanan)</label>
+                        <input type="text" id="team2-name" class="neon-input w-full p-3 rounded-xl" placeholder="Ex: RRQ HOSHI" required>
+                        <label for="team2-image" class="block mt-3 mb-2 text-sm font-medium text-gray-300">Logo Tim 2 (URL)</label>
+                        <input type="url" id="team2-image" class="neon-input w-full p-3 rounded-xl" placeholder="Ex: https://placehold.co/100x100/ff00c8/000000?text=RRQ">
+                    </div>
+                </div>
+
+                <!-- Deadline & Follow Link -->
+                <div>
+                    <label for="deadline-time" class="block mb-2 text-sm font-medium text-gray-300">Batas Waktu Dukungan (Tanggal & Jam)</label>
+                    <input type="datetime-local" id="deadline-time" class="neon-input w-full p-3 rounded-xl" required>
+                </div>
+
+                <div>
+                    <label for="follow-link" class="block mb-2 text-sm font-medium text-gray-300">Link Follow/Informasi (Ex: Telegram/Twitter)</label>
+                    <input type="url" id="follow-link" class="neon-input w-full p-3 rounded-xl" placeholder="https://t.me/channel_diskusi_anda" required>
+                </div>
+
+                <button type="submit" class="neon-btn-primary w-full p-3 mt-6 rounded-xl text-lg font-bold">
+                    GENERATOR LINK DUKUNGAN <i data-lucide="link" class="w-5 h-5 inline ml-2"></i>
+                </button>
+            </form>
+
+            <!-- Area Tampilan Link Setelah Generate -->
+            <div id="result-area" class="mt-8 pt-6 border-t border-gray-700 hidden">
+                <p class="text-sm font-medium text-gray-300 mb-3">Link Dukungan Anda (Salin dan Bagikan!):</p>
+                <div class="flex space-x-2">
+                    <input type="text" id="share-link-input" readonly class="neon-input flex-grow p-3 rounded-xl text-sm" value="">
+                    <button id="copy-btn" class="neon-btn-primary p-3 rounded-xl flex-shrink-0 text-sm font-bold" onclick="window.supportApp.copyLink()">
+                        <i data-lucide="copy" class="w-5 h-5"></i>
+                    </button>
+                </div>
+                <p class="text-xs text-gray-500 mt-2 italic">Pastikan Anda menyalin seluruh alamat link untuk memastikan parameter terikut.</p>
+            </div>
+
+        </div>
+
+        <!-- Bagian Tampilan Dukungan & Support (View Mode) -->
+        <div id="prediction-view-section" class="info-card p-6 md:p-8 rounded-3xl animate-in hidden text-center">
+            
+            <h1 class="text-2xl font-extrabold mb-2" style="text-shadow: var(--text-glow-primary);">VOTING DUKUNGAN ESPORTS</h1>
+            <p class="text-gray-400 mb-6 text-sm">Pilih Tim Jagoanmu Sebelum Waktu Habis!</p>
+
+            <!-- Timer Countdown -->
+            <div class="mb-8 p-4 rounded-xl font-mono border-2 border-dashed" style="border-color: var(--neon-secondary); background-color: rgba(255, 0, 200, 0.1);">
+                <p class="text-sm font-medium text-gray-200 mb-2">Batas Waktu Voting:</p>
+                <div id="timer" class="font-bold text-white mb-2" style="color: var(--neon-secondary);">--:--:--</div>
+                <p id="timer-message" class="text-xs text-gray-300 italic"></p>
+            </div>
+
+            <!-- Team Selection Area -->
+            <div class="grid team-container-mobile gap-4">
+                
+                <!-- Tim 1 Card -->
+                <div id="team1-card" class="bg-gray-800/50 p-4 rounded-xl flex flex-col items-center border border-gray-700/50 shadow-lg">
+                    <img id="view-team1-img" src="https://placehold.co/100x100/00e0ff/000000?text=Tim+1" alt="Tim 1 Logo" class="w-20 h-20 rounded-full mb-3 border-4 border-white/10 object-cover">
+                    <h2 id="view-team1-name" class="text-xl font-bold text-white mb-4">TIM 1</h2>
+                    <button id="team1-vote-btn" onclick="window.supportApp.supportTeam(1)" class="neon-btn-support w-full p-3 rounded-xl text-base font-bold">
+                        <i data-lucide="hand-metal" class="w-5 h-5 inline mr-2"></i> DUKUNG TIM 1
+                    </button>
+                    <!-- Hitungan Total VOTE (hanya untuk referensi, bar status akan di bawah) -->
+                    <p id="team1-count" class="text-sm mt-2 text-gray-400 font-mono hidden">Total: 0</p> 
+                </div>
+
+                <!-- Tim 2 Card -->
+                <div id="team2-card" class="bg-gray-800/50 p-4 rounded-xl flex flex-col items-center border border-gray-700/50 shadow-lg">
+                    <img id="view-team2-img" src="https://placehold.co/100x100/ff00c8/000000?text=Tim+2" alt="Tim 2 Logo" class="w-20 h-20 rounded-full mb-3 border-4 border-white/10 object-cover">
+                    <h2 id="view-team2-name" class="text-xl font-bold text-white mb-4">TIM 2</h2>
+                    <button id="team2-vote-btn" onclick="window.supportApp.supportTeam(2)" class="neon-btn-support w-full p-3 rounded-xl text-base font-bold" style="background: linear-gradient(135deg, var(--neon-primary), #00aaff); box-shadow: 0 0 8px var(--neon-primary);">
+                        <i data-lucide="hand-metal" class="w-5 h-5 inline mr-2"></i> DUKUNG TIM 2
+                    </button>
+                    <!-- Hitungan Total VOTE (hanya untuk referensi, bar status akan di bawah) -->
+                    <p id="team2-count" class="text-sm mt-2 text-gray-400 font-mono hidden">Total: 0</p>
+                </div>
+            </div>
+
+            <!-- NEW: Hasil Dukungan Langsung (Direct Support Results) -->
+            <div id="results-display-area" class="mt-8 pt-6 border-t border-gray-700 hidden text-left">
+                <h3 class="text-xl font-bold mb-4 text-center" style="text-shadow: var(--text-glow-primary);">HASIL SEMENTARA</h3>
+                
+                <!-- Bar Tim 1 -->
+                <div id="team1-result-bar" class="mb-5 p-3 rounded-lg border border-cyan-500/50 bg-gray-900/50">
+                    <div class="flex justify-between items-center mb-1">
+                        <span id="bar-t1-name" class="font-bold"></span>
+                        <span id="bar-t1-percent" class="font-mono text-lg">0.0%</span>
+                    </div>
+                    <div class="w-full bg-gray-700 rounded-full h-2.5">
+                        <div id="bar-t1-fill" class="h-2.5 rounded-full progress-bar-fill" style="width: 0%; background-color: var(--neon-primary);"></div>
+                    </div>
+                    <p id="bar-t1-count" class="text-xs text-right mt-1 text-gray-400"></p>
+                </div>
+
+                <!-- Bar Tim 2 -->
+                <div id="team2-result-bar" class="mb-5 p-3 rounded-lg border border-pink-500/50 bg-gray-900/50">
+                    <div class="flex justify-between items-center mb-1">
+                        <span id="bar-t2-name" class="font-bold"></span>
+                        <span id="bar-t2-percent" class="font-mono text-lg">0.0%</span>
+                    </div>
+                    <div class="w-full bg-gray-700 rounded-full h-2.5">
+                        <div id="bar-t2-fill" class="h-2.5 rounded-full progress-bar-fill" style="width: 0%; background-color: var(--neon-secondary);"></div>
+                    </div>
+                    <p id="bar-t2-count" class="text-xs text-right mt-1 text-gray-400"></p>
+                </div>
+
+                <p id="total-votes-count" class="text-sm font-medium text-gray-300 text-center"></p>
+
+            </div>
+
+            <!-- Follow Link Area -->
+            <div class="mt-8 pt-6 border-t border-gray-700">
+                <p class="text-sm font-medium text-gray-300 mb-3">Ikuti hasil prediksi dan diskusi di:</p>
+                <a id="follow-link-btn" href="#" target="_blank" class="neon-btn-primary p-3 rounded-xl text-base font-bold inline-flex items-center" style="background: linear-gradient(90deg, #10b981, #00e0ff); box-shadow: 0 0 10px #10b981;">
+                    <i data-lucide="message-circle" class="w-5 h-5 mr-2"></i> IKUTI DISKUSI <span id="follow-link-domain" class="ml-2 font-mono text-xs opacity-75"></span>
+                </a>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // Objek Global untuk fungsionalitas aplikasi
+        window.supportApp = {};
+
+        // Variabel Global
+        let countdownInterval;
+        const msgBox = document.getElementById('message-box');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        
+        let db; // Instance Firestore
+        let currentMatchDocRef = null; // Reference ke dokumen statistik match saat ini
+
+        /**
+         * Mengambil alih instance Firestore dan userId setelah otentikasi selesai.
+         * @param {Object} firestoreDb Instance Firestore.
+         * @param {string} currentUserId ID pengguna saat ini.
+         */
+        window.supportApp.handleAuthReady = function(firestoreDb, currentUserId) {
+            db = firestoreDb;
+            window.supportApp.userId = currentUserId; // Simpan userId secara global (di scope supportApp)
+            
+            // Lanjutkan inisialisasi jika berada di mode view
+            const params = window.supportApp.getUrlParams();
+            if (params.has('t1')) {
+                window.supportApp.setupViewMode(params);
+            }
+        };
+
+        /**
+         * Menampilkan pesan notifikasi ke pengguna.
+         * @param {string} message Pesan yang akan ditampilkan.
+         * @param {string} color Warna pesan (default 'primary').
+         */
+        window.supportApp.showMessage = function(message, color = 'primary') {
+            msgBox.textContent = message;
+            msgBox.classList.remove('hidden');
+            
+            // Set warna notifikasi
+            if (color === 'red') {
+                msgBox.style.backgroundColor = '#f87171'; // Tailwind red-400
+            } else {
+                msgBox.style.backgroundColor = 'var(--neon-primary)';
+            }
+
+            setTimeout(() => {
+                msgBox.classList.add('hidden');
+            }, 3000);
+        };
+        
+        /**
+         * Mengambil parameter dari URL.
+         * @returns {URLSearchParams} Objek parameter URL.
+         */
+        window.supportApp.getUrlParams = function() {
+            return new URLSearchParams(window.location.search);
+        };
+
+        /**
+         * Mengupdate tampilan hitungan mundur (countdown).
+         * @param {string} deadlineString Tanggal batas waktu dalam format string.
+         */
+        window.supportApp.updateCountdown = function(deadlineString) {
+            const deadline = new Date(deadlineString).getTime();
+
+            if (countdownInterval) clearInterval(countdownInterval);
+
+            const timerElement = document.getElementById('timer');
+            const messageElement = document.getElementById('timer-message');
+
+            countdownInterval = setInterval(() => {
+                const now = new Date().getTime();
+                const distance = deadline - now;
+                const supportButtons = document.querySelectorAll('.neon-btn-support');
+
+                if (distance < 0) {
+                    clearInterval(countdownInterval);
+                    timerElement.textContent = "00:00:00";
+                    messageElement.textContent = "Voting sudah berakhir!";
+                    
+                    // Menonaktifkan tombol dukungan
+                    supportButtons.forEach(btn => {
+                        btn.disabled = true;
+                        btn.classList.add('opacity-50', 'cursor-not-allowed');
+                        btn.classList.remove('neon-btn-support');
+                    });
+                    
+                    return;
+                }
+
+                const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
+                const seconds = Math.floor((distance % (1000 * 60)) / 1000);
+
+                const pad = (num) => num < 10 ? '0' + num : num;
+
+                timerElement.textContent = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+                messageElement.textContent = `Deadline: ${new Date(deadlineString).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}`;
+
+            }, 1000);
+        };
+
+        /**
+         * Mengambil data tim dari parameter URL dan menampilkan View Mode.
+         * @param {URLSearchParams} params Parameter URL yang berisi data prediksi.
+         */
+        window.supportApp.displayPredictionView = function(params) {
+            const t1 = params.get('t1');
+            const i1 = params.get('i1');
+            const t2 = params.get('t2');
+            const i2 = params.get('i2');
+            const deadline = params.get('d');
+            const followLink = params.get('f');
+
+            // Tentukan ID unik untuk match ini (digunakan sebagai Document ID di Firestore)
+            const uniqueId = `${t1.substring(0, 10)}${t2.substring(0, 10)}${deadline.substring(0, 10)}`.replace(/[^a-zA-Z0-9]/g, '');
+            window.supportApp.matchId = uniqueId;
+            window.supportApp.t1Name = decodeURIComponent(t1);
+            window.supportApp.t2Name = decodeURIComponent(t2);
+
+            // Tampilkan View Mode
+            document.getElementById('creation-form-section').classList.add('hidden');
+            document.getElementById('prediction-view-section').classList.remove('hidden');
+
+            // Isi data tim
+            document.getElementById('view-team1-name').textContent = window.supportApp.t1Name;
+            document.getElementById('view-team1-img').src = decodeURIComponent(i1);
+            document.getElementById('view-team1-img').onerror = function() {
+                this.onerror = null;
+                this.src = `https://placehold.co/100x100/0a0a14/00e0ff?text=${window.supportApp.t1Name.substring(0, 4)}`;
+            };
+            
+            document.getElementById('view-team2-name').textContent = window.supportApp.t2Name;
+            document.getElementById('view-team2-img').src = decodeURIComponent(i2);
+            document.getElementById('view-team2-img').onerror = function() {
+                this.onerror = null;
+                this.src = `https://placehold.co/100x100/0a0a14/ff00c8?text=${window.supportApp.t2Name.substring(0, 4)}`;
+            };
+            
+            // Isi nama tim di bar status (sebelum vote)
+            document.getElementById('bar-t1-name').textContent = window.supportApp.t1Name;
+            document.getElementById('bar-t2-name').textContent = window.supportApp.t2Name;
+
+
+            // Isi link follow
+            const followBtn = document.getElementById('follow-link-btn');
+            followBtn.href = decodeURIComponent(followLink);
+            try {
+                const url = new URL(decodeURIComponent(followLink));
+                document.getElementById('follow-link-domain').textContent = `(${url.hostname})`;
+            } catch (e) {
+                document.getElementById('follow-link-domain').textContent = "(Tautan)";
+            }
+            
+            // Mulai hitungan mundur
+            window.supportApp.updateCountdown(decodeURIComponent(deadline));
+            
+            // Re-render ikon Lucide
+            lucide.createIcons();
+        };
+
+        /**
+         * Dipanggil setelah otentikasi Firebase selesai di mode View.
+         * Memulai listener Firestore.
+         */
+        window.supportApp.setupViewMode = function(params) {
+            window.supportApp.displayPredictionView(params); // Tampilkan UI
+            
+            // Ambil modul Firebase
+            const { db, doc, onSnapshot, getDoc } = window.firebaseModules;
+
+            if (db) {
+                // Tentukan Document Reference untuk statistik match ini
+                // Path di Vercel: /artifacts/default-app-id/public/data/match_support/{matchId}
+                const matchId = window.supportApp.matchId;
+                currentMatchDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'match_support', matchId);
+                window.supportApp.matchDocRef = currentMatchDocRef; // Simpan ref
+
+                // Cek apakah user sudah pernah vote (simpan di dokumen private)
+                window.supportApp.checkUserVote();
+                
+                // Mulai listener real-time untuk total dukungan
+                window.supportApp.listenToSupportCounts();
+            }
+        }
+        
+        /**
+         * Cek apakah user sudah vote dan disabled tombol jika sudah.
+         */
+        window.supportApp.checkUserVote = async function() {
+             const { db, doc, getDoc } = window.firebaseModules;
+             const userId = window.supportApp.userId;
+             const matchId = window.supportApp.matchId;
+             
+             // Path untuk mencatat voting pengguna: /artifacts/{appId}/users/{userId}/votes/{matchId}
+             const userVoteRef = doc(db, 'artifacts', appId, 'users', userId, 'votes', matchId);
+             
+             try {
+                const docSnap = await getDoc(userVoteRef);
+                if (docSnap.exists()) {
+                    // User sudah vote, matikan tombol dan tampilkan hasil
+                    window.supportApp.disableVotingButtons(docSnap.data().team);
+                    document.getElementById('results-display-area').classList.remove('hidden');
+                    window.supportApp.showMessage(`Anda sudah memberikan dukungan untuk Tim ${docSnap.data().team}. Hasil live voting ditampilkan.`, 'primary');
+                }
+             } catch (error) {
+                 console.error("Error checking user vote:", error);
+                 // Tidak menampilkan error ke user, karena ini adalah cek di background.
+             }
+        }
+        
+        /**
+         * Mengupdate tampilan bar status secara real-time.
+         */
+        window.supportApp.updateResultsDisplay = function(t1Votes, t2Votes) {
+            const total = t1Votes + t2Votes;
+            
+            let t1Percent = 0;
+            let t2Percent = 0;
+            
+            if (total > 0) {
+                t1Percent = ((t1Votes / total) * 100).toFixed(1);
+                t2Percent = ((t2Votes / total) * 100).toFixed(1);
+            }
+
+            document.getElementById('bar-t1-percent').textContent = `${t1Percent}%`;
+            document.getElementById('bar-t2-percent').textContent = `${t2Percent}%`;
+            document.getElementById('bar-t1-count').textContent = `(${t1Votes} dukungan)`;
+            document.getElementById('bar-t2-count').textContent = `(${t2Votes} dukungan)`;
+            document.getElementById('total-votes-count').textContent = `Total Dukungan Dicatat: ${total}`;
+
+            // Update lebar bar dengan transisi CSS
+            document.getElementById('bar-t1-fill').style.width = `${t1Percent}%`;
+            document.getElementById('bar-t2-fill').style.width = `${t2Percent}%`;
+        }
+
+        /**
+         * Mulai listener Firestore untuk support counts.
+         */
+        window.supportApp.listenToSupportCounts = function() {
+            const { onSnapshot } = window.firebaseModules;
+
+            onSnapshot(currentMatchDocRef, (doc) => {
+                
+                if (doc.exists()) {
+                    const data = doc.data();
+                    const t1_votes = data.team1_votes || 0;
+                    const t2_votes = data.team2_votes || 0;
+                    
+                    // Update tampilan bar status setiap ada perubahan
+                    window.supportApp.updateResultsDisplay(t1_votes, t2_votes);
+                    
+                } else {
+                    // Dokumen belum ada, inisialisasi tampilan bar status ke 0
+                    window.supportApp.updateResultsDisplay(0, 0);
+                }
+            }, (error) => {
+                console.error("Firestore Listener Error:", error);
+                window.supportApp.showMessage("ERROR: Gagal memuat hitungan dukungan (listener).", 'red');
+            });
+        }
+        
+        /**
+         * Menonaktifkan tombol dukungan dan memberi highlight.
+         */
+        window.supportApp.disableVotingButtons = function(supportedTeamNumber) {
+            document.getElementById('team1-vote-btn').disabled = true;
+            document.getElementById('team2-vote-btn').disabled = true;
+            
+            // Nonaktifkan styling klik pada kedua tombol
+            document.getElementById('team1-vote-btn').classList.add('opacity-50', 'cursor-not-allowed');
+            document.getElementById('team1-vote-btn').classList.remove('neon-btn-support');
+            
+            document.getElementById('team2-vote-btn').classList.add('opacity-50', 'cursor-not-allowed');
+            document.getElementById('team2-vote-btn').classList.remove('neon-btn-support');
+
+            // Beri efek highlight pada tim yang didukung
+            const supportedCard = document.getElementById(`team${supportedTeamNumber}-card`);
+            supportedCard.classList.add('ring-4', 'ring-offset-2', 'ring-offset-gray-900');
+            supportedCard.style.cssText += `box-shadow: 0 0 25px var(--neon-secondary); border-color: var(--neon-secondary);`;
+        }
+
+
+        /**
+         * Dipanggil saat pengguna mengklik tombol dukungan.
+         * @param {number} teamNumber 1 atau 2.
+         */
+        window.supportApp.supportTeam = async function(teamNumber) {
+            const { db, doc, updateDoc, increment, setDoc, getDoc } = window.firebaseModules;
+            
+            if (!db) {
+                window.supportApp.showMessage("Database belum siap. Tunggu sebentar atau cek konfigurasi Firebase.", 'red');
+                return;
+            }
+
+            // Cek apakah voting sudah berakhir (UI sudah dinonaktifkan oleh countdown, tapi ini sebagai fail-safe)
+            const isFinished = document.getElementById('timer').textContent === "00:00:00";
+            if (isFinished) {
+                window.supportApp.showMessage("Voting sudah berakhir. Tidak dapat memberikan dukungan.", 'red');
+                return;
+            }
+
+            const userId = window.supportApp.userId;
+            const matchId = window.supportApp.matchId;
+            
+            // Path untuk mencatat voting pengguna: /artifacts/{appId}/users/{userId}/votes/{matchId}
+            const userVoteRef = doc(db, 'artifacts', appId, 'users', userId, 'votes', matchId);
+            const statsRef = window.supportApp.matchDocRef;
+
+            try {
+                // 1. Cek apakah user sudah vote
+                const docSnap = await getDoc(userVoteRef);
+                if (docSnap.exists()) {
+                    window.supportApp.showMessage("Anda hanya bisa memberikan 1x dukungan untuk match ini!", 'red');
+                    return;
+                }
+                
+                const teamField = teamNumber === 1 ? 'team1_votes' : 'team2_votes';
+
+                // 2. Transaksi: Tambah vote
+                // Menggunakan setDoc/updateDoc langsung karena transaksi lebih kompleks dan rawan error.
+                // Asumsi: Kecepatan voting tidak terlalu tinggi, sehingga setDoc/updateDoc dengan increment cukup aman.
+                await updateDoc(statsRef, { [teamField]: increment(1) });
+                
+                // 3. Catat vote pengguna di dokumen private
+                await setDoc(userVoteRef, { 
+                    team: teamNumber, 
+                    timestamp: new Date().toISOString() 
+                }, { merge: true });
+
+                // Tampilkan pesan sukses, nonaktifkan tombol, dan tampilkan hasil
+                const teamName = document.getElementById(`view-team${teamNumber}-name`).textContent;
+                window.supportApp.showMessage(`Dukungan Anda untuk ${teamName} berhasil dicatat! Hasil live voting ditampilkan.`);
+                
+                window.supportApp.disableVotingButtons(teamNumber);
+                document.getElementById('results-display-area').classList.remove('hidden'); // Tampilkan bar status!
+                
+            } catch (error) {
+                // Jika dokumen stats belum ada, buat dulu dengan setDoc
+                if (error.code === 'not-found' || error.message.includes("no document to update")) {
+                    const initialData = { team1_votes: 0, team2_votes: 0 };
+                    initialData[teamField] = 1;
+                    
+                    await setDoc(statsRef, initialData);
+                    
+                    // Catat vote pengguna
+                    await setDoc(userVoteRef, { 
+                        team: teamNumber, 
+                        timestamp: new Date().toISOString() 
+                    }, { merge: true });
+
+                    const teamName = document.getElementById(`view-team${teamNumber}-name`).textContent;
+                    window.supportApp.showMessage(`Dukungan Anda untuk ${teamName} berhasil dicatat! Hasil live voting ditampilkan.`);
+                    
+                    window.supportApp.disableVotingButtons(teamNumber);
+                    document.getElementById('results-display-area').classList.remove('hidden'); // Tampilkan bar status!
+                    
+                } else {
+                    console.error("Error voting:", error);
+                    window.supportApp.showMessage("ERROR: Gagal mencatat dukungan. Cek koneksi & aturan keamanan Firebase.", 'red');
+                }
+            }
+        };
+
+        /**
+         * Mengambil data form, membuat URL, dan menampilkannya.
+         */
+        document.getElementById('prediction-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const t1 = document.getElementById('team1-name').value;
+            let i1 = document.getElementById('team1-image').value;
+            const t2 = document.getElementById('team2-name').value;
+            let i2 = document.getElementById('team2-image').value;
+            const deadline = document.getElementById('deadline-time').value;
+            const follow = document.getElementById('follow-link').value;
+
+            if (!i1) i1 = `https://placehold.co/100x100/00e0ff/0a0a14?text=${t1.substring(0, 4).toUpperCase()}`;
+            if (!i2) i2 = `https://placehold.co/100x100/ff00c8/0a0a14?text=${t2.substring(0, 4).toUpperCase()}`;
+
+            const params = new URLSearchParams();
+            params.append('t1', encodeURIComponent(t1));
+            params.append('i1', encodeURIComponent(i1));
+            params.append('t2', encodeURIComponent(t2));
+            params.append('i2', encodeURIComponent(i2));
+            params.append('d', encodeURIComponent(new Date(deadline).toISOString())); 
+            params.append('f', encodeURIComponent(follow));
+
+            const baseUrl = window.location.href.split('?')[0];
+            const shareableLink = baseUrl + '?' + params.toString();
+
+            document.getElementById('share-link-input').value = shareableLink;
+            document.getElementById('result-area').classList.remove('hidden');
+            
+            window.supportApp.showMessage("Link berhasil dibuat! Salin dan bagikan.");
+        });
+
+        /**
+         * Menyalin link ke clipboard.
+         */
+        window.supportApp.copyLink = function() {
+            const linkInput = document.getElementById('share-link-input');
+            linkInput.select();
+            try {
+                document.execCommand('copy');
+                window.supportApp.showMessage("Link berhasil disalin!");
+            } catch (err) {
+                window.supportApp.showMessage("Gagal menyalin, silakan salin teks secara manual.", 'red');
+            }
+        }
+
+        // --- Inisialisasi App ---
+        window.onload = function() {
+            const params = window.supportApp.getUrlParams();
+            
+            if (!params.has('t1')) {
+                // Mode Pembuatan Form (Creation Mode)
+                document.getElementById('prediction-view-section').classList.add('hidden');
+                document.getElementById('creation-form-section').classList.remove('hidden');
+            } else {
+                // Mode Tampilan (View Mode)
+                // Inisialisasi dilanjutkan di handleAuthReady -> setupViewMode
+            }
+            
+            // Inisialisasi ikon Lucide
+            lucide.createIcons();
+        };
+
+    </script>
+</body>
+</html>
+
